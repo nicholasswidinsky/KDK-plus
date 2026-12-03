@@ -9,10 +9,14 @@ import ROOT
 
 
 class ChData:
-    def __init__(self,ch,E,t):
+    def __init__(self,ch,E,t,rootFile = False):
         self.ch = ch
-        self.E = [E]
-        self.t = [t]
+        if rootFile:
+            self.E = E
+            self.t = t
+        else:
+            self.E = [E]
+            self.t = [t]
         
     def AddEvent(self,E,t):
         self.E.append(E)
@@ -20,24 +24,35 @@ class ChData:
         
         
 class coincData:
-    def __init__(self,channel,time,Energy):
-        self.chList = channel
-        self.chData = {}
-        for i,ch in enumerate(channel):
-            self.chData.update({ch : ChData(int(ch),Energy[i],time[i])})
+    def __init__(self,channel = None,time = None,Energy = None,rootFile = False):
+        if rootFile:
+            self.chData = {}
+            self.chList = []
+        else:
+            self.chList = channel
+            self.chData = {}
+            for i,ch in enumerate(channel):
+                self.chData.update({ch : ChData(int(ch),Energy[i],time[i])})
         
         # print(self.chData['4'].ch)
         
-    def AddEvent(self,channel,time,Energy):
+    def AddEvent(self,channel,time,Energy,rootFile = False):
         
-        for i, ch in enumerate(channel):
-            self.chData[ch].AddEvent(Energy[i],time[i])
+        
+        if rootFile:
+            self.chList.append(channel)
+            self.chData[channel] = ChData(channel,Energy,time,True)
+        else:
+            for i, ch in enumerate(channel):
+                self.chData[ch].AddEvent(Energy[i],time[i])
             
             
 class Hists2D:
-    def __init__(self,ch,Energy,nbins):
+    def __init__(self,ch,Energy,nbins,combinedData = None):
         self.ch = ch
         self.E = Energy
+        if combinedData is not None:
+            self.CombinedLSC = combinedData
         self.nbins = nbins
         self.data = {f"{ch[0]}":Energy[0],
                      f"{ch[1]}":Energy[1]}
@@ -273,6 +288,8 @@ class Hists2D:
         f"Cut Histogram Ch {self.ch[1]} vs Ch {self.ch[0]}",
         self.nbins, 0, 4000, self.nbins, 0, 4000)
         
+        # if self.combined
+        
         self.profile = TProfile(f"profile_ch_{channels[f'Channel {self.ch[0]}'][0]}_vs_ch_{channels[f'Channel {self.ch[1]}'][0]}",f"profile Histogram {channels[f'Channel {self.ch[0]}'][0]} vs {channels[f'Channel {self.ch[1]}'][0]}", self.nbins,0,4000,0,4000,"")
         
         self.profileInverted = TProfile(f"profile_ch_{channels[f'Channel {self.ch[1]}'][0]}_vs_ch_{channels[f'Channel {self.ch[0]}'][0]}",f"profile Histogram {channels[f'Channel {self.ch[1]}'][0]} vs {channels[f'Channel {self.ch[0]}'][0]}", self.nbins,0,4000,0,4000,"")
@@ -492,18 +509,55 @@ def readInData(file):
                     cData.AddEvent(ch,t,E)
                     
     return cData
+
+def readInDataRoot(data,LSCChannels,NaIChannel):
+    counter = 0
+    # for t,E in zip(data[f'Timestamp_{NaIChannel}'],data[f'Energy_{NaIChannel}']):
+        
+    #     if counter == 0:
+    #         cData = coincData(NaIChannel,t,E)
+    #         counter +=1
+    #     else:
+    #         cData.AddEvent(NaIChannel,t,E)
+    
+    
+    # for LSC in LSCChannels:
+    #     for t,E in zip(data[f'Timestamp_{LSC}'],data[f'Energy_{LSC}']):
+    #         cData.AddEvent(LSC,t,E)
+    cData = coincData(rootFile=True)
+    
+    for LSC in LSCChannels:
+        cData.AddEvent(str(LSC),data[f'Timestamp_{LSC}'],data[f'Energy_{LSC}'],True)
+        
+    cData.AddEvent(str(NaIChannel),data[f'Timestamp_{NaIChannel}'],data[f'Energy_{NaIChannel}'],True)
+        
+    return cData
+    
+    
+    
   
   
-def make2DHists(cData,nbins):
+def make2DHists(cData,nbins,LSCChannels = None):
     
     hist2DData = []
     for i,ch in enumerate(cData.chList):
         j = i+1
         while j < len(cData.chList):
-            hist2DData.append(Hists2D([cData.chList[i], cData.chList[j]],
-                                      [cData.chData[f'{cData.chList[i]}'].E, cData.chData[f'{cData.chList[j]}'].E],nbins))
+            #Make the combined LSC PMT data
+            if LSCChannels is not None:
+                combinedLSC = np.sqrt(cData.chData[f'{LSCChannels[0]}'].E * cData.chData[f'{LSCChannels[1]}'].E)
+                # combinedLSC = None
+                
+                hist2DData.append(Hists2D([cData.chList[i], cData.chList[j]],
+                                        [cData.chData[f'{cData.chList[i]}'].E, cData.chData[f'{cData.chList[j]}'].E],nbins,combinedLSC))
+                
+            else:
+                hist2DData.append(Hists2D([cData.chList[i], cData.chList[j]],
+                                        [cData.chData[f'{cData.chList[i]}'].E, cData.chData[f'{cData.chList[j]}'].E],nbins))
             j+=1
-    
+            
+            
+        
     return hist2DData
 
 def ReadInChannelNames(settings):
@@ -555,111 +609,161 @@ def ReadInChannelNames(settings):
     
     
 # rootfilePath = Path('/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/2026_05_08/2026_05_08_Daily_LSC_calibration_Cs137_coinc/RAW/coinc_sorted') #filepath to the coinc sorted directory. 
-rootfilePath = Path('/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/NaI_module_testing/2026_08_17/2026_08_17_Daily_LSC_calibration_Small_NaI_Module_testing/RAW/coinc_sorted_500ns/')
+# rootfilePath = Path('/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/NaI_module_testing/2026_08_17/2026_08_17_Daily_LSC_calibration_Small_NaI_Module_testing/RAW/coinc_sorted_500ns/')
+rootfilePath = Path("/home/nick/PhD/KDK+/Pilot_exp/2026_09_21/2026_09_21_Pilot_experiment_cal_data/RAW/coinc_sorted/SDataR_2026_09_21_Pilot_experiment_cal_data_sorted_coinc.root")
+
+
+########################################################################################################################################################################
+scaleFactor = 0.6 #With low statistics this number needs to be reduced. With high statistics you can keep this around 0.6.
+
+nbins = 100
+XYProfile = True
+########################################################################################################################################################################
+
+
+if rootfilePath.is_dir():
+    filetype = "csv"
+    settingsFilePath = rootfilePath.parent.parent / 'settings.xml'
+elif rootfilePath.is_file():
+    filetype = str(rootfilePath).split(".")[1]
+    settingsFilePath = rootfilePath.parent.parent.parent / 'settings.xml'
+    
+    
+
+saveFilePath = rootfilePath.parent.parent / 'Daily_calibration_fits' / 'figures'
+outputFileName = rootfilePath.stem
+
+if XYProfile:
+    outputFile = saveFilePath / f"{outputFileName}_Profile_hist_fit_results_X_and_Y_Hist.txt"
+else:    
+    outputFile = saveFilePath / f"{outputFileName}_Profile_hist_fit_results.txt"
+
+if outputFile.exists():
+    outputFile.unlink()
+
+saveFilePath.mkdir(parents=True, exist_ok=True)
+
+#Read in the detector names from the settings file. 
+channels = ReadInChannelNames(settingsFilePath)
+
 
 # LSCChannels = [4,5]
 # NaIChannels = [8,10,12,14] #Protects against the possibility of having a werid channel coincidence layout with incorrect channel numbers. 
 
-# NaIChannels = []
 
 LSCChannels = [0,1]
 NaIChannels = [2,3,4,5]
-nbins = 100
-XYProfile = True
+
+# cutEndPoints = [[0,0], #[x coords, y coords]
+#                 [0,4000],
+#                 [50,4000],
+#                 [50,800],
+#                 [800,50],
+#                 [4000,50],
+#                 [4000,0],
+#                 [0,0]]
+
+# cutEndPointsInverse = [[0,0], #[x coords, y coords]
+#                 [0,4000],
+#                 [50,4000],
+#                 [50,800],
+#                 [800,50],
+#                 [4000,50],
+#                 [4000,0],
+#                 [0,0]]
+
+cutEndPoints = [[0,0], #[x coords, y coords]
+                [0,4000],
+                [50,4000],
+                [50,1200],
+                [2000,50],
+                [4000,50],
+                [4000,0],
+                [0,0]]
+
+cutEndPointsInverse = [[0,0], #[x coords, y coords]
+                [0,4000],
+                [50,4000],
+                [50,2000],
+                [1200,50],
+                [4000,50],
+                [4000,0],
+                [0,0]]
 
 
-# pattern = re.compile(r'_coinc_4_5_(8|10|12|14)\.txt$')
-pattern = re.compile(rf'_coinc_{LSCChannels[0]}_{LSCChannels[1]}_({NaIChannels[0]}|{NaIChannels[1]}|{NaIChannels[2]}|{NaIChannels[3]}).txt$')
 
-# pattern = re.compile(rf'_coinc_{LSCChannels[0]}_{LSCChannels[1]}_({NaIChannels[0]}).txt$')
+if filetype == "csv":
+    pattern = re.compile(rf'_coinc_{LSCChannels[0]}_{LSCChannels[1]}_({NaIChannels[0]}|{NaIChannels[1]}|{NaIChannels[2]}|{NaIChannels[3]}).txt$')
 
-coincFiles = sorted([
-    f for f in rootfilePath.glob(f'*_coinc_{LSCChannels[0]}_{LSCChannels[1]}_*.txt')
-    if pattern.search(f.name)
-])
 
-for filePath in coincFiles:
-    settingsFilePath = filePath.parent.parent.parent / 'settings.xml'
-    saveFilePath = filePath.parent.parent / 'Daily_calibration_fits' / 'figures'
-    outputFileName = filePath.stem
-    
-    if XYProfile:
-        outputFile = saveFilePath / f"{outputFileName}_Profile_hist_fit_results_X_and_Y_Hist.txt"
-    else:    
-        outputFile = saveFilePath / f"{outputFileName}_Profile_hist_fit_results.txt"
-    
-    if outputFile.exists():
-        outputFile.unlink()
+    coincFiles = sorted([
+        f for f in rootfilePath.glob(f'*_coinc_{LSCChannels[0]}_{LSCChannels[1]}_*.txt')
+        if pattern.search(f.name)
+    ])
 
-    saveFilePath.mkdir(parents=True, exist_ok=True)
+    for filePath in coincFiles:
 
-    #Read in the detector names from the settings file. 
-    channels = ReadInChannelNames(settingsFilePath)
+        cData = readInData(filePath)
 
-    cData = readInData(filePath)
+        hist2DData = make2DHists(cData,nbins)
 
-    hist2DData = make2DHists(cData,nbins)
-
-    cutEndPoints = [[0,0], #[x coords, y coords]
-                    [0,4000],
-                    [50,4000],
-                    [50,800],
-                    [800,50],
-                    [4000,50],
-                    [4000,0],
-                    [0,0]]
-    
-    cutEndPointsInverse = [[0,0], #[x coords, y coords]
-                    [0,4000],
-                    [50,4000],
-                    [50,800],
-                    [800,50],
-                    [4000,50],
-                    [4000,0],
-                    [0,0]]
-    
-    # cutEndPoints = [[0,0], #[x coords, y coords]
-    #                 [0,4000],
-    #                 [50,4000],
-    #                 [50,1200],
-    #                 [2000,50],
-    #                 [4000,50],
-    #                 [4000,0],
-    #                 [0,0]]
-    
-    # cutEndPointsInverse = [[0,0], #[x coords, y coords]
-    #                 [0,4000],
-    #                 [50,4000],
-    #                 [50,2000],
-    #                 [1200,50],
-    #                 [4000,50],
-    #                 [4000,0],
-    #                 [0,0]]
-
-    scaleFactor = 0.5 #With low statistics this number needs to be reduced. With high statistics you can keep this around 0.6.
-    
-    
-    for data in hist2DData:
+        for data in hist2DData:
+            
+            if XYProfile:
+                data.cutHist(cutEndPoints,cutEndPointsInverse)
+                data.makeProfileHistXY(scaleFactor)
+                data.Draw2DHistXY(saveFilePath)
+            else:
+                data.cutHist(cutEndPoints)
+                data.makeProfileHist(scaleFactor)
+                data.Draw2DHist(saveFilePath)
+            data.saveData(saveFilePath,outputFileName)
         
-        if XYProfile:
-            data.cutHist(cutEndPoints,cutEndPointsInverse)
-            data.makeProfileHistXY(scaleFactor)
-            data.Draw2DHistXY(saveFilePath)
-        else:
-            data.cutHist(cutEndPoints)
-            data.makeProfileHist(scaleFactor)
-            data.Draw2DHist(saveFilePath)
-        data.saveData(saveFilePath,outputFileName)
+elif filetype == "root":
     
+    
+    
+    f = ROOT.TFile.Open(str(rootfilePath)) #Read in the root file
+    f.ls() #Print the file structure of the file in case there are any issues reading in the TTrees. 
+    
+    for NaI in NaIChannels:
+    
+        # cols = np.array([])
+        cols = []
+        
+        for LSC in LSCChannels:
+            LSCChCol = [f"Timestamp_{LSC}",f"Board_{LSC}",f"Energy_{LSC}",f"EnergyShort_{LSC}",f"Flags_{LSC}"]
+            # cols = np.concatenate((cols,LSCChCol))
+            cols += LSCChCol
+            
+        NaIChCol = [f"Timestamp_{NaI}",f"Board_{NaI}",f"Energy_{NaI}",f"EnergyShort_{NaI}",f"Flags_{NaI}"]
+        # cols = np.concatenate((cols,NaIChCol))
+        cols += NaIChCol
+        
+        coincTTree = f"coinc_ch_{LSCChannels[0]}_{LSCChannels[1]}_{NaI}"
+        
+        tree = f.Get(coincTTree)
+        tree.Print() #print the file structure of the TTree
+        
+        print(cols)
+        
+        df = ROOT.RDataFrame(tree)
+        data = df.AsNumpy(columns = cols)
+        
+        cData = readInDataRoot(data,LSCChannels,NaI)
+        
+        hist2DData = make2DHists(cData,nbins,LSCChannels)
 
-# test2DHist = Hists2D([cData.chData['4'],cData.chData['8']],[cData.chData['4'].E,cData.chData['8'].E])
-# test2DHist.Draw2DHist()
-
-
-
-
-
-# test2Dhist = TH2D("test","test Hist", 100,0,4000,100,0,4000)
-# for i in range(len(cData.chData['4'].E)):
-#     test2Dhist.Fill(cData.chData['4'].E[i],cData.chData['5'].E[i])
-# test2Dhist.Draw()
+        for data in hist2DData:
+            
+            if XYProfile:
+                data.cutHist(cutEndPoints,cutEndPointsInverse)
+                data.makeProfileHistXY(scaleFactor)
+                data.Draw2DHistXY(saveFilePath)
+            else:
+                data.cutHist(cutEndPoints)
+                data.makeProfileHist(scaleFactor)
+                data.Draw2DHist(saveFilePath)
+            data.saveData(saveFilePath,outputFileName)
+        
+        
