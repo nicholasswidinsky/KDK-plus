@@ -15,7 +15,8 @@ import pandas as pd
 # Global Settings
 #########################################################################################
 # ROOT.gROOT.SetBatch(True) #Makes it so that the plots don't all show when they are created. 
-# ROOT.EnableImplicitMT() #Enables implicit multithreading to speed up the code. 
+ROOT.EnableImplicitMT() #Enables implicit multithreading to speed up the code. 
+ROOT.TH1.AddDirectory(False)
 
 ROOT.gStyle.SetPalette(ROOT.kBlueGreenYellow)
 
@@ -38,6 +39,8 @@ class coincData:
         self.LSCch = LSCch #Array of LSC Channels
         self.NaIch = NaIch #Array of the single NaI channels 
         
+        self.tag = f"{self.fileName}_{self.NaIch}"
+        
         if "Left" in self.chLabels[f'Channel {LSCch[0]}'][0]:
             self.Lch = LSCch[0]
             self.Rch = LSCch[1]
@@ -59,6 +62,9 @@ class coincData:
             self.tree = self.file.Get(f"coinc_ch_{self.cPairsStr}")
             
             self.df = ROOT.RDataFrame(self.tree)
+            
+            zeroCut = " && ".join(f"Energy_{ch} > 50" for ch in self.LSCch + [self.NaIch])
+            self.df = self.df.Filter(zeroCut, "No zero-energy channels")
         else:
             self.file = file
             self.cols = []
@@ -71,12 +77,17 @@ class coincData:
             self.npColumns = {c: np.ascontiguousarray(self.PdDf[c].to_numpy()) for c in self.PdDf.columns}
             
             self.df = ROOT.RDF.FromNumpy(self.npColumns)
+            
+            zeroCut = " && ".join(f"Energy_{ch} > 50" for ch in self.LSCch + [self.NaIch])
+            self.df = self.df.Filter(zeroCut, "No zero-energy channels")
         
         self.runTime = (self.df.Max(f"Timestamp_{self.Lch}").GetValue() - self.df.Min(f"Timestamp_{self.Lch}").GetValue())*1e-12
         
     def combineLSC(self):
-        colName = 'LSC_Combined'
-        self.df = self.df.Define(colName, f"std::sqrt(Energy_{self.Lch} * Energy_{self.Rch})")
+        colName = ['LSC_Combined','LSC_Summed']
+        self.df = self.df.Define(colName[0], f"std::sqrt(Energy_{self.Lch} * Energy_{self.Rch})")
+        self.df = self.df.Define(colName[1], f"(Energy_{self.Lch} + Energy_{self.Rch})/2")
+        
     
         
     def getCoincData(self):
@@ -85,35 +96,42 @@ class coincData:
         self.combineLSC()
         
         self.CombLSC1D = self.df.Histo1D(
-            (f"Combined_LSC_1D_Hist_NaI_ch_{self.NaIch}",
+            (f"Combined_LSC_1D_Hist_{self.tag}",
              f"LSC Combined; Combined LSC Integral (ADC); Counts",
              self.bins,0,4000),
             "LSC_Combined"
         )
         
+        self.SumLSC1D = self.df.Histo1D(
+            (f"Summed_LSC_1D_Hist_{self.tag}",
+             f"LSC Summed; Summed LSC Integral (ADC); Counts",
+             self.bins,0,4000),
+            "LSC_Summed"
+        )
+        
         self.NaI1D = self.df.Histo1D(
-            (f"NaI_ch_{self.NaIch}",
+            (f"NaI_{self.tag}",
              f"{self.chLabels[f'Channel {self.NaIch}'][0]}; {self.chLabels[f'Channel {self.NaIch}'][0]} Integral (ADC); Counts",
              self.bins,0,4000),
             f"Energy_{self.NaIch}"
         )
         
         self.LSCL1D = self.df.Histo1D(
-            (f"LSC_left_NaI_ch_{self.NaIch}",
+            (f"LSC_left_{self.tag}",
              f"{self.chLabels[f'Channel {self.Lch}'][0]}; {self.chLabels[f'Channel {self.Lch}'][0]} Integral (ADC); Counts",
              self.bins,0,4000),
             f"Energy_{self.Lch}"
         )
         
         self.LSCR1D = self.df.Histo1D(
-            (f"LSC_right_NaI_ch_{self.NaIch}",
+            (f"LSC_right_{self.tag}",
              f"{self.chLabels[f'Channel {self.Rch}'][0]}; {self.chLabels[f'Channel {self.Rch}'][0]} Integral (ADC); Counts",
              self.bins,0,4000),
             f"Energy_{self.Rch}"
         )
         
         self.LSCL2D = self.df.Histo2D(
-            (f"LSC_Left_NaI_ch_{self.NaIch}_2D_Hist",
+            (f"LSC_Left_{self.tag}_2D_Hist",
              f"LSC Left {self.chLabels[f'Channel {self.NaIch}'][0]} 2D Hist; {self.chLabels[f'Channel {self.NaIch}'][0]} Integral (ADC);{self.chLabels[f'Channel {self.Lch}'][0]} Integral (ADC); Counts",
              self.bins,0,4000,
              self.bins,0,4000),
@@ -122,7 +140,7 @@ class coincData:
         )
         
         self.LSCR2D = self.df.Histo2D(
-            (f"LSC_Right_NaI_ch_{self.NaIch}_2D_Hist",
+            (f"LSC_Right_{self.tag}_2D_Hist",
              f"LSC Right {self.chLabels[f'Channel {self.NaIch}'][0]} 2D Hist; {self.chLabels[f'Channel {self.NaIch}'][0]} Integral (ADC);{self.chLabels[f'Channel {self.Rch}'][0]} Integral (ADC); Counts",
              self.bins,0,4000,
              self.bins,0,4000),
@@ -131,7 +149,7 @@ class coincData:
         )
         
         self.CombLSC2D = self.df.Histo2D(
-            (f"Combined_LSC_NaI_ch_{self.NaIch}_2D_Hist",
+            (f"Combined_LSC_{self.tag}_2D_Hist",
              f"Combined LSC {self.chLabels[f'Channel {self.NaIch}'][0]} 2D Hist; {self.chLabels[f'Channel {self.NaIch}'][0]} Integral (ADC);Combined LSC Integral (ADC); Counts",
              self.bins,0,4000,
              self.bins,0,4000),
@@ -139,8 +157,17 @@ class coincData:
             "LSC_Combined"
         )
         
+        self.SumLSC2D = self.df.Histo2D(
+            (f"Summed_LSC_{self.tag}_2D_Hist",
+             f"Summed LSC {self.chLabels[f'Channel {self.NaIch}'][0]} 2D Hist; {self.chLabels[f'Channel {self.NaIch}'][0]} Integral (ADC);Summed LSC Integral (ADC); Counts",
+             self.bins,0,4000,
+             self.bins,0,4000),
+            f"Energy_{self.NaIch}",
+            "LSC_Summed"
+        )
+        
         self.LSC2D = self.df.Histo2D(
-            (f"LSC_Right_LSC_Left_ch_{self.NaIch}_2D_Hist",
+            (f"LSC_Right_LSC_Left_{self.tag}_2D_Hist",
              f"LSC Right LSC Left 2D Hist; {self.chLabels[f'Channel {self.Rch}'][0]} Integral (ADC);{self.chLabels[f'Channel {self.Lch}'][0]}Integral (ADC); Counts",
              self.bins,0,4000,
              self.bins,0,4000),
@@ -152,14 +179,15 @@ class coincData:
         
         self.runTime = (self.df.Max(f"Timestamp_{self.Lch}").GetValue() - self.df.Min(f"Timestamp_{self.Lch}").GetValue())*1e-12
         
-        self.LSCCanvas = ROOT.TCanvas(f'LSC_Canvas_coinc_ch_{self.cPairsStr}',"LSC Plots", 1400,1400)
-        self.LSCCanvas.Divide(2,2)
+        self.LSCCanvas = ROOT.TCanvas(f'LSC_Canvas_coinc_{self.tag}',"LSC Plots", 1400,1400)
+        self.LSCCanvas.Divide(2,3)
         
         self.LSCL1D.SetLineColor(ROOT.kBlue)
         self.LSCR1D.SetLineColor(ROOT.kRed)
         self.CombLSC1D.SetLineColor(ROOT.kBlack)
+        self.SumLSC1D.SetLineColor(ROOT.kMagenta+2)
         
-        for i,ch in enumerate([self.LSCL1D,self.LSCR1D,self.LSC2D,self.CombLSC1D]):
+        for i,ch in enumerate([self.LSCL1D,self.LSCR1D,self.SumLSC1D,self.CombLSC1D,self.LSC2D]):
             
             pad = self.LSCCanvas.cd(i+1)
             canvasPadding(pad,0.15,0.15,0.15,0.15)
@@ -174,10 +202,15 @@ class coincData:
                 h.GetYaxis().SetTitle("Counts/Bin/Second")
                 h.Draw("HIST")
                 
+        pad = self.LSCCanvas.cd(6)
+        canvasPadding(pad,0.15,0.15,0.15,0.15)
+        self.SumLSC1D.Draw("HIST SAME")
+        self.CombLSC1D.Draw("HIST SAME")
         self.LSCL1D.Draw("HIST SAME")
         self.LSCR1D.Draw("HIST SAME")    
         
         self.LSCCanvasLegend = ROOT.TLegend(0.6,0.6,0.9,0.9)
+        ROOT.SetOwnership(self.LSCCanvasLegend, False)
         self.LSCCanvasLegend.SetBorderSize(1)
         self.LSCCanvasLegend.SetFillColorAlpha(0,0)
         self.LSCCanvasLegend.SetTextSize(0.04)
@@ -185,15 +218,19 @@ class coincData:
         self.LSCCanvasLegend.AddEntry(self.LSCL1D.GetValue(),"LSC Left PMT",'l')
         self.LSCCanvasLegend.AddEntry(self.LSCR1D.GetValue(),"LSC Right PMT",'l')
         self.LSCCanvasLegend.AddEntry(self.CombLSC1D.GetValue(),"LSC Combined",'l')
+        self.LSCCanvasLegend.AddEntry(self.SumLSC1D.GetValue(),"LSC Summed",'l')
         
         self.LSCCanvasLegend.Draw()
                 
         self.LSCCanvas.SaveAs(str(self.saveFP / f'LSC_hists_channels_{self.cPairsStr}.png'))
         self.LSCCanvas.SaveAs(str(self.saveFP / f'LSC_hists_channels_{self.cPairsStr}.pdf'))
+        
+        self.LSCCanvas.Close()
                 
 
     def CreateProfiles(self,cutEndPoints):
-        self.cut = ROOT.TCutG(f"Banna_cut_NaI_ch_{self.NaIch}",4)
+        self.cut = ROOT.TCutG(f"Banna_cut_{self.tag}",4)
+        ROOT.SetOwnership(self.cut,False)
         self.cut.SetLineColor(ROOT.kRed+2)
         self.cut.SetLineWidth(3)
         
@@ -205,54 +242,68 @@ class coincData:
         
         #Define the cut histograms for the 3 histograms
         self.cutHistL = ROOT.TH2D(
-            f"Cut_hist_LSC_Left_NaI_{self.NaIch}",
+            f"Cut_hist_LSC_Left_{self.tag}",
             f"LSC Left Cut Histogram",
             self.bins, 0,4000,self.bins,0,4000)
         
         self.cutHistR = ROOT.TH2D(
-            f"Cut_hist_LSC_Right_NaI_{self.NaIch}",
+            f"Cut_hist_LSC_Right_{self.tag}",
             f"LSC Right Cut Histogram",
             self.bins, 0,4000,self.bins,0,4000)
         
         self.cutHistComb = ROOT.TH2D(
-            f"Cut_hist_comb_LSC_NaI_{self.NaIch}",
+            f"Cut_hist_comb_LSC_{self.tag}",
             f"Combined LSC Cut Histogram",
+            self.bins, 0,4000,self.bins,0,4000)
+        
+        self.cutHistSum = ROOT.TH2D(
+            f"Cut_hist_Sum_LSC_{self.tag}",
+            f"Summed LSC Cut Histogram",
             self.bins, 0,4000,self.bins,0,4000)
         
         #Define the profiles for the three histograms. 
         self.profileL = ROOT.TProfile(
-            f"Profile_hist_LSC_Left_NaI_ch_{self.NaIch}", "Profile Histogram",
+            f"Profile_hist_LSC_Left_{self.tag}", "Profile Histogram",
             self.bins,0,4000)
         
         self.profileR = ROOT.TProfile(
-            f"Profile_hist_LSC_Right_NaI_ch_{self.NaIch}", "Profile Histogram",
+            f"Profile_hist_LSC_Right_{self.tag}", "Profile Histogram",
             self.bins,0,4000)
                 
         self.profileComb = ROOT.TProfile(
-            f"Profile_hist_Combined_LSC_NaI_ch_{self.NaIch}", "Profile Histogram",
+            f"Profile_hist_Combined_LSC_{self.tag}", "Profile Histogram",
+            self.bins,0,4000)
+        
+        self.profileSum = ROOT.TProfile(
+            f"Profile_hist_Summed_LSC_{self.tag}", "Profile Histogram",
             self.bins,0,4000)
         
         maxBinL = findMaxBin(self.LSCL2D,self.cut)
         maxBinR = findMaxBin(self.LSCR2D,self.cut)
         maxBinComb = findMaxBin(self.CombLSC2D,self.cut)
+        maxBinSum = findMaxBin(self.SumLSC2D,self.cut)
         
         
         self.cutHistL,self.profileL = fillCutHist(self.LSCL2D,self.cutHistL,self.profileL,maxBinL*self.scaleFactor,self.cut)
         
         self.cutHistR,self.profileR = fillCutHist(self.LSCR2D,self.cutHistR,self.profileR,maxBinR*self.scaleFactor,self.cut)
         
-        self.cutHistComb,self.profileComb = fillCutHist(self.CombLSC2D,self.cutHistComb,self.profileComb,maxBinComb*(self.scaleFactor-0.2),self.cut)
+        self.cutHistComb,self.profileComb = fillCutHist(self.CombLSC2D,self.cutHistComb,self.profileComb,maxBinComb*(self.scaleFactor-0.1),self.cut)
+        
+        self.cutHistSum,self.profileSum = fillCutHist(self.SumLSC2D,self.cutHistSum,self.profileSum,maxBinSum*(self.scaleFactor-0.1),self.cut)
 
         
         self.xRangeL = findProfileRange(self.profileL)
         self.xRangeR = findProfileRange(self.profileR)
         self.xRangeComb = findProfileRange(self.profileComb)
+        self.xRangeSum = findProfileRange(self.profileSum)
         
-        self.fitL = ROOT.TF1('Lin_Fit_L', "pol1", self.xRangeL[0],self.xRangeL[1])
-        self.fitR = ROOT.TF1('Lin_Fit_R', "pol1", self.xRangeR[0],self.xRangeR[1])
-        self.fitComb = ROOT.TF1('Lin_Fit_Comb', "pol1", self.xRangeComb[0],self.xRangeComb[1])
+        self.fitL = ROOT.TF1(f'Lin_Fit_L_{self.tag}', "pol1", self.xRangeL[0],self.xRangeL[1])
+        self.fitR = ROOT.TF1(f'Lin_Fit_R_{self.tag}', "pol1", self.xRangeR[0],self.xRangeR[1])
+        self.fitComb = ROOT.TF1(f'Lin_Fit_Comb_{self.tag}', "pol1", self.xRangeComb[0],self.xRangeComb[1])
+        self.fitSum = ROOT.TF1(f'Lin_Fit_Sum_{self.tag}', "pol1", self.xRangeSum[0],self.xRangeSum[1])
         
-        for f in [self.fitL,self.fitR,self.fitComb]:
+        for f in [self.fitL,self.fitR,self.fitComb,self.fitSum]:
             f.SetLineColor(ROOT.kRed)
             f.SetLineWidth(3)
             
@@ -260,17 +311,18 @@ class coincData:
         self.profileL.Fit(self.fitL,"RN")
         self.profileR.Fit(self.fitR,"RN")
         self.profileComb.Fit(self.fitComb,"RN")
+        self.profileSum.Fit(self.fitSum,"RN")
     
         
     def plotProfiles(self):
-        self.profileCanvas = ROOT.TCanvas(f"Profile_Canvas_NaI_{self.NaIch}", "Profile Canvas", 2800,800)
+        self.profileCanvas = ROOT.TCanvas(f"Profile_Canvas_{self.tag}", "Profile Canvas", 2800,800)
         
-        self.profileCanvas.Divide(3,1)
+        self.profileCanvas.Divide(4,1)
         
-        profiles = [self.profileL,self.profileR,self.profileComb]
-        Hists2D = [self.LSCL2D,self.LSCR2D,self.CombLSC2D]
-        fits = [self.fitL,self.fitR,self.fitComb]
-        labels = ["LSC Left","LSC Right", "Combined LSC"]
+        profiles = [self.profileL,self.profileR,self.profileComb,self.profileSum]
+        Hists2D = [self.LSCL2D,self.LSCR2D,self.CombLSC2D,self.SumLSC2D]
+        fits = [self.fitL,self.fitR,self.fitComb,self.fitSum]
+        labels = ["LSC Left","LSC Right", "Combined LSC", "Summed LSC"]
         self.legends = []
         self.p0,self.p1,self.p0Err,self.p1Err = [],[],[],[]
         self.chi2,self.ndof,self.pVal = [],[],[]
@@ -286,6 +338,7 @@ class coincData:
             data[1].Draw("COLZ")
             
             leg = ROOT.TLegend(0.03,0.02,0.97,0.25)
+            ROOT.SetOwnership(leg, False)
             # leg.SetNColumns(2)
             leg.SetBorderSize(1)
             leg.SetFillColorAlpha(0,0)
@@ -330,6 +383,7 @@ class coincData:
         self.profileCanvas.SaveAs(str(self.saveFP / f'Profile_histogram_channels_{self.cPairsStr}.png'))
         self.profileCanvas.SaveAs(str(self.saveFP / f'Profile_histogram_channels_{self.cPairsStr}.pdf'))
             
+        self.profileCanvas.Close()
         
         
         
@@ -434,18 +488,22 @@ def ReadInChannelNames(settings):
 
 
 #File path for the file to be fit. 
-# filePath = Path("/home/nick/PhD/KDK+/Pilot_exp/2026_09_18/2026_09_18_Pilot_experiment_cal_data/RAW/coinc_sorted/SDataR_2026_09_18_Pilot_experiment_cal_data_sorted_coinc.root")
-
-filePath = Path("/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/2026_06_19/2026_06_19_Daily_LSC_calibration_Cs137_coinc/RAW/coinc_sorted_500ns/")
+# filePath = Path("/home/nick/PhD/KDK+/Pilot_exp/2026_09_21/2026_09_21_Pilot_experiment_cal_data/RAW/coinc_sorted/SDataR_2026_09_21_Pilot_experiment_cal_data_sorted_coinc.root")
 
 
+# filePath = Path(f"/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/2026_05_06/2026_05_06_Daily_LSC_calibration_Cs137_coinc/RAW/coinc_sorted/")
+
+
+# mainFilePath = Path("/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/")
+# files = sorted(mainFilePath.rglob("*coinc_sorted_500ns"))
+files = [Path('/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/2026_05_06/2026_05_06_Daily_LSC_calibration_Cs137_coinc/RAW/coinc_sorted/')]
 
 
 #Define the output directory and create it if it doesn't exist. 
 
 
 ################################################################################
-scaleFactor = 0.6 #Sets the scale factor that creates the cut histogram based on number of counts. 
+scaleFactor = 0.5 #Sets the scale factor that creates the cut histogram based on number of counts. 
 
 #Currently I have you adjust the settings here to define what channels correspond to the NaI and the LSC. This potentially could be updated later based on the channel labels. 
 
@@ -460,84 +518,93 @@ ROOTFile = False
 nbins = 100
 combineLSC = True #Set this to true for combine LSC vs NaI. 
 #################################################################################
+for filePath in files:
+    try:
+        if ROOTFile:
+            #Grabs the settings.xml file for the data file provided. 
+            settingsfilepath = filePath.parent.parent.parent / "settings.xml"  
+            saveFilePath = filePath.parent.parent / 'Daily_calibration_fits' / 'figures'
 
-if ROOTFile:
-    #Grabs the settings.xml file for the data file provided. 
-    settingsfilepath = filePath.parent.parent.parent / "settings.xml"  
-    saveFilePath = filePath.parent.parent / 'Daily_calibration_fits' / 'figures'
+        else:
+            #Grabs the settings.xml file for the data file provided. 
+            settingsfilepath = filePath.parent.parent / "settings.xml"
+            saveFilePath = filePath.parent / 'Daily_calibration_fits' / 'figures'
+            
 
-else:
-    #Grabs the settings.xml file for the data file provided. 
-    settingsfilepath = filePath.parent.parent / "settings.xml"
-    saveFilePath = filePath.parent / 'Daily_calibration_fits' / 'figures'
-    
-
-saveFilePath.mkdir(parents = True, exist_ok = True)
-#Read in the settings.xml file to grab the channel labels defined in CoMPASS. 
-chNames = ReadInChannelNames(settingsfilepath)
-
-
-#Define the cut endpoints for a rough cut around the shape of the histogram. 
-
-# cutEndPoints = [[0,0], #[x coords, y coords]
-#                 [0,4000],
-#                 [50,4000],
-#                 [50,2000],
-#                 [1200,50],
-#                 [4000,50],
-#                 [4000,0],
-#                 [0,0]]
+        saveFilePath.mkdir(parents = True, exist_ok = True)
+        #Read in the settings.xml file to grab the channel labels defined in CoMPASS. 
+        chNames = ReadInChannelNames(settingsfilepath)
 
 
-cutEndPoints = [[0,0], #[x coords, y coords]
-                [0,4000],
-                [50,4000],
-                [50,800],
-                [800,50],
-                [4000,50],
-                [4000,0],
-                [0,0]]
+        #Define the cut endpoints for a rough cut around the shape of the histogram. 
+
+        # cutEndPoints = [[0,0], #[x coords, y coords]
+        #                 [0,4000],
+        #                 [50,4000],
+        #                 [50,2000],
+        #                 [1200,50],
+        #                 [4000,50],
+        #                 [4000,0],
+        #                 [0,0]]
 
 
-data = []
-for NaIch in NaIChannels:
-    if ROOTFile:
-        cData = coincData(filePath,nbins, LSCChannels,NaIch,chNames,scaleFactor,saveFilePath,ROOTFile)
-    else:
-        fileName = filePath.parent.parent.stem
-        print(f"FileName: {fileName}")
-        # file = filePath / f"SDataR_2026_04_28_Daily_LSC_calibration_Cs137_coinc_2_coinc_{LSCChannels[0]}_{LSCChannels[1]}_{NaIch}.txt"
-        
-        file = filePath / f"SDataR_{fileName}_coinc_{LSCChannels[0]}_{LSCChannels[1]}_{NaIch}.txt"
-        
-        cData = coincData(file,nbins, LSCChannels,NaIch,chNames,scaleFactor,saveFilePath,ROOTFile)
-        
-    data.append(cData)
-    cData.getCoincData()
-    cData.plotLSCData()
-    cData.CreateProfiles(cutEndPoints)
-    cData.plotProfiles()
-    
-    
-#Save the fit results to a txt file
+        cutEndPoints = [[0,0], #[x coords, y coords]
+                        [0,4000],
+                        [100,4000],
+                        [100,800],
+                        [800,100],
+                        [4000,100],
+                        [4000,0],
+                        [0,0]]
 
-saveFile = saveFilePath.parent / "Profile_Fit_Results.txt"
-date = filePath.parent.parent.parent.parent.stem
 
-with open(saveFile, "w") as f:
-    f.write("Date,NaI_ch,")
-    f.write("Left_po,Left_po_err,Left_p1,Left_p1_err,Left_chi2,left_ndof,left_pval,")
-    f.write("Right_po,Right_po_err,Right_p1,Right_p1_err,Right_chi2,Right_ndof,Right_pval,")
-    f.write("Comb_po,Comb_po_err,Comb_p1,Comb_p1_err,Comb_chi2,Comb_ndof,Comb_pval\n")
+        data = []
+        for NaIch in NaIChannels:
+            if ROOTFile:
+                cData = coincData(filePath,nbins, LSCChannels,NaIch,chNames,scaleFactor,saveFilePath,ROOTFile)
+            else:
+                fileName = filePath.parent.parent.stem
+                print(f"FileName: {fileName}")
+                # file = filePath / f"SDataR_2026_04_28_Daily_LSC_calibration_Cs137_coinc_2_coinc_{LSCChannels[0]}_{LSCChannels[1]}_{NaIch}.txt"
+                
+                file = filePath / f"SDataR_{fileName}_coinc_{LSCChannels[0]}_{LSCChannels[1]}_{NaIch}.txt"
+                
+                cData = coincData(file,nbins, LSCChannels,NaIch,chNames,scaleFactor,saveFilePath,ROOTFile)
+                
+            data.append(cData)
+            cData.getCoincData()
+            cData.plotLSCData()
+            cData.CreateProfiles(cutEndPoints)
+            cData.plotProfiles()
+            
+            
+        #Save the fit results to a txt file
 
-    for d in data:
-        f.write(f"{date},{d.NaIch},")
-        for i in range(3):
-            f.write(f"{d.p0[i]},{d.p0Err[i]},{d.p1[i]},{d.p1Err[i]},{d.chi2[i]},{d.ndof[i]},{d.pVal[i]}")
-            if i != 2:
-                f.write(',')
-        f.write("\n")
-        
-    f.close()
+        saveFile = saveFilePath.parent / "Profile_Fit_Results.txt"
+        if ROOTFile:
+            date = filePath.parent.parent.parent.parent.stem
+        else:
+            date = filePath.parent.parent.parent.stem
+            
+
+        with open(saveFile, "w") as f:
+            f.write("Date,NaI_ch,")
+            f.write("Left_po,Left_po_err,Left_p1,Left_p1_err,Left_chi2,left_ndof,left_pval,")
+            f.write("Right_po,Right_po_err,Right_p1,Right_p1_err,Right_chi2,Right_ndof,Right_pval,")
+            f.write("Comb_po,Comb_po_err,Comb_p1,Comb_p1_err,Comb_chi2,Comb_ndof,Comb_pval,")
+            f.write("Sum_po,Sum_po_err,Sum_p1,Sum_p1_err,Sum_chi2,Sum_ndof,Sum_pval\n")
+
+            for d in data:
+                f.write(f"{date},{d.NaIch},")
+                for i in range(4):
+                    f.write(f"{d.p0[i]},{d.p0Err[i]},{d.p1[i]},{d.p1Err[i]},{d.chi2[i]},{d.ndof[i]},{d.pVal[i]}")
+                    if i != 3:
+                        f.write(',')
+                f.write("\n")
+                
+            f.close()
+            
+    except:
+        print(f"Skiping filepath: {filePath}")
 
 
