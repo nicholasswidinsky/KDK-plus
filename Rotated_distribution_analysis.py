@@ -964,7 +964,7 @@ NaIChannels = [8,10,12,14] #Protects against the possibility of having a werid c
 # LSCChannels = [0,1]
 # NaIChannels = [2,3,4,5]
 
-scaleData = True
+scaleData = False
 sumLSCData = True
 if scaleData:
     scaleFac = readInScaleFactors(averageScaleFactorFP, channels = LSCChannels + NaIChannels)
