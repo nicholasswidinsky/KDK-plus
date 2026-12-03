@@ -26,7 +26,7 @@ fitColourCycle = [ROOT.kRed,ROOT.kGreen+2]
 #########################################################################################
 
 class positionData:
-    def __init__(self,file,channels,ncols,fitWindow,saveFP):
+    def __init__(self,file,channels,ncols,fitWindow,saveFP,matchErf = False):
         self.file = ROOT.TFile.Open(str(file))
         # self.file.ls() #Prints the contents of the file 
         
@@ -35,9 +35,11 @@ class positionData:
         self.saveFP = saveFP / "Position_Fits"
         self.saveFP.mkdir(parents = True, exist_ok = True)
         
+        self.matchErf = matchErf
+        
         
         try:
-            self.trialNumber = int(file.stem.split("_")[10]) -1 
+            self.trialNumber = int(file.stem.split("_")[11]) -1 
         except:
             self.trialNumber = 0
             
@@ -47,6 +49,8 @@ class positionData:
         
         self.filename = file.stem
         self.positionSTR = self.filename.split("_")[6]
+        if "position" in self.positionSTR:
+            self.positionSTR = self.filename.split("_")[7]
         
         self.channels = channels
         
@@ -73,7 +77,10 @@ class positionData:
         # Define the fits 
         ################################################################
         
-        fitNames = ['Ngauss', 'mu', 'sigma','Nexp', 'tau', 'erfStep', ' erfMu', 'erfSigma']
+        if self.matchErf:
+            fitNames = ['Ngauss', 'mu', 'sigma','Nexp', 'tau', 'erfStep']
+        else:
+            fitNames = ['Ngauss', 'mu', 'sigma','Nexp', 'tau', 'erfStep', ' erfMu', 'erfSigma']
         
         tag = f"{self.position}_{self.trialNumber}"
         
@@ -90,10 +97,17 @@ class positionData:
         self.fitFuncL.SetLineWidth(3)
         
         #erf
-        self.fitFuncLerf = ROOT.TF1(
-            f"fit_L_erf_{tag}", 'gaus(0) + expo(3) + [5]*TMath::Erfc((x-[6])/[7])',
-            fitWindow[f'{self.position}'][0][0],
-            fitWindow[f'{self.position}'][0][1])
+        
+        if self.matchErf:
+            self.fitFuncLerf = ROOT.TF1(
+                f"fit_L_erf_{tag}", 'gaus(0) + expo(3) + [5]*TMath::Erfc((x-[1])/[2])',
+                fitWindow[f'{self.position}'][0][0],
+                fitWindow[f'{self.position}'][0][1])
+        else:
+            self.fitFuncLerf = ROOT.TF1(
+                f"fit_L_erf_{tag}", 'gaus(0) + expo(3) + [5]*TMath::Erfc((x-[6])/[7])',
+                fitWindow[f'{self.position}'][0][0],
+                fitWindow[f'{self.position}'][0][1])
         
         self.fitFuncLerf.SetLineColor(ROOT.kGreen+2)
         self.fitFuncLerf.SetLineWidth(3)
@@ -109,10 +123,16 @@ class positionData:
         self.fitFuncR.SetLineWidth(3)
         
         #erf
-        self.fitFuncRerf = ROOT.TF1(
-            f"fit_R_erf_{tag}", 'gaus(0) + expo(3) + [5]*TMath::Erfc((x-[6])/[7])',
-            fitWindow[f'{self.position}'][1][0],
-            fitWindow[f'{self.position}'][1][1])
+        if self.matchErf:
+            self.fitFuncRerf = ROOT.TF1(
+                    f"fit_R_erf_{tag}", 'gaus(0) + expo(3) + [5]*TMath::Erfc((x-[1])/[2])',
+                    fitWindow[f'{self.position}'][1][0],
+                    fitWindow[f'{self.position}'][1][1])
+        else:
+            self.fitFuncRerf = ROOT.TF1(
+                f"fit_R_erf_{tag}", 'gaus(0) + expo(3) + [5]*TMath::Erfc((x-[6])/[7])',
+                fitWindow[f'{self.position}'][1][0],
+                fitWindow[f'{self.position}'][1][1])
         
         self.fitFuncRerf.SetLineColor(ROOT.kGreen+2)
         self.fitFuncRerf.SetLineWidth(3)
@@ -235,6 +255,9 @@ class positionData:
         
         self.LogRatioCanvas.SaveAs(str(self.saveFP / f"log_Ratio_{self.positionSTR}_{self.trialNumber}.png"))
         
+        
+        self.LogRatioCanvas.Close()
+        
         ##################################################################
         # Make the 2D histograms
         
@@ -280,6 +303,8 @@ class positionData:
         self.LogRatioEnergyCanvas.SaveAs(str(self.saveFP / f"log_Ratio_Energy_{self.positionSTR}_{self.trialNumber}.png"))
         
         self.LogRatioEnergyCanvas.SaveAs(str(self.saveFP / f"log_Ratio_Energy_{self.positionSTR}_{self.trialNumber}.pdf"))
+        
+        self.LogRatioEnergyCanvas.Close()
 
 
         #Save the events to a .csv file for Philippe
@@ -336,8 +361,8 @@ class positionData:
         muGuessR = (maxRangeR+minRangeR)/2
         
         expAmpGuess = 5
-        tau = 1e-10
-        stepHeight = 30
+        tau = -1e-10
+        stepHeight = 5
         self.fitFuncL.SetParameters(ampGuess,muGuessL,sigGuessL,expAmpGuess,tau)
         self.fitFuncR.SetParameters(ampGuess,muGuessR,sigGuessR,expAmpGuess,tau)
         
@@ -346,19 +371,23 @@ class positionData:
         for i,fitFunc in enumerate([self.fitFuncL,self.fitFuncR]):
             fitFunc.SetParLimits(1, self.fitWindow[f'{self.position}'][i][0],self.fitWindow[f'{self.position}'][i][1]) # mean stays in the window
             fitFunc.SetParLimits(2, 1, (self.fitWindow[f'{self.position}'][i][1]-self.fitWindow[f'{self.position}'][i][0])) # sigma positive
-            # fitFunc.SetParLimits(4, 0, 10) # tau positive
+            fitFunc.SetParLimits(4, -1, 0) # tau positive
 
-        
-        self.fitFuncLerf.SetParameters(ampGuess,muGuessL,sigGuessL,expAmpGuess,tau,stepHeight,muGuessL,sigGuessL)
-        self.fitFuncRerf.SetParameters(ampGuess,muGuessR,sigGuessR,expAmpGuess,tau,stepHeight,muGuessR,sigGuessR)
+        if self.matchErf:
+            self.fitFuncLerf.SetParameters(ampGuess,muGuessL,sigGuessL,expAmpGuess,tau,stepHeight)
+            self.fitFuncRerf.SetParameters(ampGuess,muGuessR,sigGuessR,expAmpGuess,tau,stepHeight)
+        else:
+            self.fitFuncLerf.SetParameters(ampGuess,muGuessL,sigGuessL,expAmpGuess,tau,stepHeight,muGuessL,sigGuessL)
+            self.fitFuncRerf.SetParameters(ampGuess,muGuessR,sigGuessR,expAmpGuess,tau,stepHeight,muGuessR,sigGuessR)
         
         for i,fitFunc in enumerate([self.fitFuncLerf,self.fitFuncRerf]):
             fitFunc.SetParLimits(1, self.fitWindow[f'{self.position}'][i][0],self.fitWindow[f'{self.position}'][i][1]) # mean stays in the window
             fitFunc.SetParLimits(2, 1, (self.fitWindow[f'{self.position}'][i][1]-self.fitWindow[f'{self.position}'][i][0])) # sigma positive
             fitFunc.SetParLimits(5, 0, 1e4)          # step height positive
-            fitFunc.SetParLimits(4, 0, 10) # tau positive
-            fitFunc.SetParLimits(6, self.fitWindow[f'{self.position}'][i][0],self.fitWindow[f'{self.position}'][i][1])          # mean stays in the window
-            fitFunc.SetParLimits(7, 1, (self.fitWindow[f'{self.position}'][i][1]-self.fitWindow[f'{self.position}'][i][0]))    # sigma positive
+            fitFunc.SetParLimits(4, -1, 0) # tau positive
+            if not self.matchErf:
+                fitFunc.SetParLimits(6, self.fitWindow[f'{self.position}'][i][0],self.fitWindow[f'{self.position}'][i][1])          # mean stays in the window
+                fitFunc.SetParLimits(7, 1, (self.fitWindow[f'{self.position}'][i][1]-self.fitWindow[f'{self.position}'][i][0]))    # sigma positive
             
 
         
@@ -434,13 +463,13 @@ class positionData:
         
         for line in [self.LmeanLine]:
             line.SetLineColor(ROOT.kRed)
-            line.SetLineStyle(2)
+            line.SetLineStyle(1)
             line.SetLineWidth(2)
             
             
         for line in [self.LErfmeanLine]:
             line.SetLineColor(ROOT.kGreen+2)
-            line.SetLineStyle(2)
+            line.SetLineStyle(1)
             line.SetLineWidth(2)
 
         self.LmeanLine.Draw("same")
@@ -484,13 +513,13 @@ class positionData:
             
         for line in [self.RmeanLine]:
             line.SetLineColor(ROOT.kRed)
-            line.SetLineStyle(2)
+            line.SetLineStyle(1)
             line.SetLineWidth(2)
             
             
         for line in [self.RErfmeanLine]:
             line.SetLineColor(ROOT.kGreen+2)
-            line.SetLineStyle(2)
+            line.SetLineStyle(1)
             line.SetLineWidth(2)
         
         self.RmeanLine.Draw("same")
@@ -502,6 +531,8 @@ class positionData:
         
         self.FitCanvas.SaveAs(str(self.saveFP / f"Individual_fits_{self.positionSTR}_{self.trialNumber}.pdf"))
         self.FitCanvas.SaveAs(str(self.saveFP / f"Individual_fits_{self.positionSTR}_{self.trialNumber}.png"))
+        
+        self.FitCanvas.Close()
 
     def MakeFitComponents(self,func,side,erf):
         
@@ -519,7 +550,10 @@ class positionData:
         
         if erf:
             erfComp = ROOT.TF1(f"Erf_comp_{tag}", "[0]*TMath::Erfc((x-[1])/[2])",xRange[0],xRange[1])
-            erfComp.SetParameters(func.GetParameter(5),func.GetParameter(6),func.GetParameter(7))
+            if self.matchErf:
+                erfComp.SetParameters(func.GetParameter(5),func.GetParameter(1),func.GetParameter(2))
+            else:
+                erfComp.SetParameters(func.GetParameter(5),func.GetParameter(6),func.GetParameter(7))
             components.append((erfComp,3))
             
             
@@ -772,7 +806,7 @@ class MeanPositionData:
         self.Canvas.SaveAs(str(self.saveFP / f"{resultName}.pdf"))
         self.Canvas.SaveAs(str(self.saveFP / f"{resultName}.png"))
         
-        
+        self.Canvas.Close()
         
     
     
@@ -925,10 +959,13 @@ def canvasPaddingLegend(pad):
     pad.SetBottomMargin(0.15)
     
 
-RootDirectory = Path("/home/nick/PhD/KDK+/Large_LSC_testing/Position_test_no_outer_sleeve/")
+RootDirectory = Path("/home/nick/PhD/KDK+/Large_LSC_testing/Position_test_no_outer_sleeve_v2/")
+
 NaIScaleFile = Path("/home/nick/PhD/KDK+/Daily_LSC_Calibration_testing/Loaded_BNL_L_LSC_Small_NaI_LY_coinc_2/RAW/SDataR_Loaded_BNL_L_LSC_Small_NaI_LY_coinc_2/figures/SDataR_Loaded_BNL_L_LSC_Small_NaI_LY_coinc_2_scale_factors.txt")
 
-settingsFilePath = Path("/home/nick/PhD/KDK+/Large_LSC_testing/Position_test_no_outer_sleeve/2026_11_03/Position_test_no_sleeve_position_0_NaI_lead_shield/settings.xml")
+# settingsFilePath = Path("/home/nick/PhD/KDK+/Large_LSC_testing/Position_test_no_outer_sleeve/2026_11_03/Position_test_no_sleeve_position_0_NaI_lead_shield/settings.xml")
+
+settingsFilePath = Path("/home/nick/PhD/KDK+/Large_LSC_testing/Position_test_no_outer_sleeve_v2/2026_11_16/Position_test_no_sleeve_v2_position_0_NaI_lead_shield/settings.xml")
 
 savefilepath = RootDirectory / 'results'
 
@@ -942,32 +979,33 @@ files = sorted(RootDirectory.rglob("*_sorted_coinc*.root"))
 # chLabels = ReadInChannelNames(settingsFilePath)
 
 channels = [0,1,2]
+matchErf = False
 
 #Fit values that mostly work around the peak itself, not taking much background into account. 
-# fitWindow = {'-5': [[1800,3600],[900,1900]],
-#              '-4': [[1600,3600],[800,2200]],
-#              '-3': [[1400,3200],[1000,2200]],
-#              '-2': [[1400,3000],[1000,2500]],
-#              '-1': [[1200,2800],[1400,2600]],
-#              '0': [[1200,2500],[1500,2500]],
-#              '1': [[1400,2600],[1200,2800]],
-#              '2': [[1000,2500],[1400,3000]],
-#              '3': [[1000,2200],[1500,3300]],
-#              '4': [[800,2200],[1500,3500]],
-#              '5': [[800,2000],[1500,3500]]}
+# fitWindow = {'-5': [[800,4000],[800,2600]],
+#              '-4': [[850,3800],[800,2600]],
+#              '-3': [[800,3600],[800,2600]],
+#              '-2': [[1000,3400],[900,2700]],
+#              '-1': [[1000,3200],[1000,3000]],
+#              '0': [[800,3000],[800,3000]],
+#              '1': [[800,2800],[850,3200]],
+#              '2': [[800,2600],[800,3400]],
+#              '3': [[800,2700],[1200,3600]],
+#              '4': [[800,2600],[1000,3800]],
+#              '5': [[650,2300],[600,4000]]}
 
 
-fitWindow = {'-5': [[800,4000],[800,2800]],
-             '-4': [[800,4000],[800,2600]],
-             '-3': [[800,3800],[800,2600]],
-             '-2': [[800,3400],[800,2800]],
-             '-1': [[800,3200],[800,3000]],
-             '0': [[800,3000],[800,3000]],
-             '1': [[800,2600],[800,2800]],
-             '2': [[800,2500],[800,3400]],
-             '3': [[800,2600],[800,3800]],
-             '4': [[800,2600],[800,4000]],
-             '5': [[800,2800],[800,4000]]}
+fitWindow = {'-5': [[800,4000],[600,2400]],
+             '-4': [[800,4000],[800,2400]],
+             '-3': [[900,3500],[700,2600]],
+             '-2': [[800,3400],[900,2800]],
+             '-1': [[800,3200],[900,2900]],
+             '0': [[1000,2800],[1000,3000]],
+             '1': [[900,2700],[800,3000]],
+             '2': [[800,2500],[800,3200]],
+             '3': [[800,2600],[1200,3400]],
+             '4': [[800,2600],[1200,3600]],
+             '5': [[500,2800],[600,4000]]}
 
 Hist1DFitsCanvas = ROOT.TCanvas("Hist_1D_Position_fits", "Position Histograms",25600,1600)
 ncols = 11
@@ -980,7 +1018,7 @@ PositionLogRatio2D = ROOT.TH2D(
 
 pData = []
 for i,file in enumerate(files):
-    pData.append(positionData(file,channels,ncols,fitWindow,savefilepath))  
+    pData.append(positionData(file,channels,ncols,fitWindow,savefilepath,matchErf))  
     
     if pData[-1].position == 0 and pData[-1].trialNumber == 0:
         centralData = pData[-1]
@@ -1005,6 +1043,8 @@ makeResultPlots(pData,centralData,savefilepath)
 Hist1DFitsCanvas.SaveAs(str(savefilepath / 'Position_1D_hist_fits.pdf'))
 Hist1DFitsCanvas.SaveAs(str(savefilepath / 'Position_1D_hist_fits.png'))
 
+Hist1DFitsCanvas.Close()
+
 
 PositionLogRatio2D.GetXaxis().SetTitle('Position (cm)')
 PositionLogRatio2D.GetYaxis().SetTitle('ln#left(#frac{S_{R}}{S_{L}}#right)')
@@ -1023,4 +1063,5 @@ PositionLogRatio2D.Draw("COLZ")
 logRatioPositionCanvas.Update()
 logRatioPositionCanvas.SaveAs(str(savefilepath / 'Log_Ratio_vs_position.png'))
 logRatioPositionCanvas.SaveAs(str(savefilepath / 'Log_Ratio_vs_position.pdf'))
+logRatioPositionCanvas.Close()
 
