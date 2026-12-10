@@ -23,11 +23,19 @@ import scipy.stats as Stats
 
 distinctColours = [
     ROOT.TColor.GetColor("#648FFF"),
-    ROOT.TColor.GetColor("#785EF0"),
+    # ROOT.TColor.GetColor("#785EF0"),
+    ROOT.kGreen+2,
     ROOT.TColor.GetColor("#DC267F"),
     ROOT.TColor.GetColor("#FE6100"),
     ROOT.TColor.GetColor("#FFB000")
 ]
+
+sourceEnergy = {"K-40": [1460],
+                "Cs-137": [662],
+                "Zn-65": [511,1115],
+                "Co-60": [1173,1333],
+                "Na-22": [511,1275]
+                }
 
 SQRT2 = np.sqrt(2.0)
 
@@ -97,6 +105,16 @@ class sourceData:
                     f'{self.Ch[1]}': [self.NaI2Data,self.fitWindows[1]],
                     f'{self.Ch[2]}': [self.NaI3Data,self.fitWindows[2]],
                     f'{self.Ch[3]}': [self.NaI4Data,self.fitWindows[3]]}
+        
+        self.means = {f'{self.Ch[0]}': [],
+                    f'{self.Ch[1]}': [],
+                    f'{self.Ch[2]}': [],
+                    f'{self.Ch[3]}': []}
+        
+        self.meansErr = {f'{self.Ch[0]}': [],
+                    f'{self.Ch[1]}': [],
+                    f'{self.Ch[2]}': [],
+                    f'{self.Ch[3]}': []}
 
             
     def ReadInData(self):
@@ -149,7 +167,7 @@ class sourceData:
             hist.SetDirectory(0)
             hist.SetLineColor(distinctColours[colourInd])
             hist.SetStats(0)
-            hist.SetLineWidth(3)
+            hist.SetLineWidth(4)
             
             legends[i].AddEntry(hist,self.source,"l")
             
@@ -164,6 +182,7 @@ class sourceData:
                 for b in range(1, x.GetNbinsX() + 1) if x.GetBinContent(b) > 0),
                 default=1)
             frame.SetMaximum(3 * yMax)     # extra headroom since the axis is log
+
             frame.SetMinimum(0.5 * yMin)
             
             canvas.Update()
@@ -227,6 +246,8 @@ class sourceData:
                     legend.AddEntry(f, f"sd{tag} = {sd:.2f} #pm {sdErr:.2f}", "l")
                     legend.AddEntry(f, f"#alpha{tag} = {f.GetParameter(4*i+3):.2f}", "l")
 
+                    self.means[key].append(mean)
+                    self.meansErr[key].append(meanErr)
                 legend.AddEntry(f, f"#chi^{{2}} / ndof = {chi2:.2f} / {ndof}", "l")
                 legend.AddEntry(f, f"p-value = {pVal:.4f}", "l")
 
@@ -290,6 +311,22 @@ for i in range(4):
     
     legends.append(legend)
 
+means = {f'{Channels[0]}': [],
+        f'{Channels[1]}': [],
+        f'{Channels[2]}': [],
+        f'{Channels[3]}': []}
+
+meansErr = {f'{Channels[0]}': [],
+            f'{Channels[1]}': [],
+            f'{Channels[2]}': [],
+            f'{Channels[3]}': []}
+
+
+Energy = {f'{Channels[0]}': [],
+            f'{Channels[1]}': [],
+            f'{Channels[2]}': [],
+            f'{Channels[3]}': []}
+
 for data in sourceData:
     print(f"Reading in {data.source} data:")
     if fileType == "ROOT":
@@ -303,9 +340,55 @@ for data in sourceData:
         
     data.FitData(saveFP)
     
+    for i,key in enumerate(means):
+        means[key] += data.means[key]
+        meansErr[key] += data.meansErr[key]
+        Energy[key] += sourceEnergy[data.source]
+    # print(f"Source: {data.source}")
+    # print(data.means)
+print(Energy)
+print(means) 
+    
 for i in range(4):
     pad = totalDataCanvas.cd(i+1)
     legends[i].Draw()
     
    
 totalDataCanvas.SaveAs(str(saveFP / "Annulus_cal_all_sources.png"))
+
+ResultsCanvas = ROOT.TCanvas("Results_canvas","Results",1600,800)
+ResultsCanvas.Divide(2,2)
+NaIResults = []
+fits = []
+for i,Ch in enumerate(Channels):
+    ResultsCanvas.cd(i+1)
+    NaIResults.append(ROOT.TGraphErrors(len(means[f'{Ch}']), 
+                                np.array(Energy[f'{Ch}'], dtype = "float64"),
+                                np.array(means[f'{Ch}'], dtype = "float64"),
+                                np.zeros(len(means[f'{Ch}'])),
+                                np.array(meansErr[f'{Ch}'], dtype = "float64"),
+                                ))
+    NaIResults[-1].SetName(f"Ch_{Ch}_Calibration")
+    NaIResults[-1].SetTitle(f"Ch {Ch} Calibration; Energy (keV); Mean (ADC)")
+    NaIResults[-1].SetMarkerStyle(20)
+    NaIResults[-1].SetLineWidth(6)
+    NaIResults[-1].Draw("AP")
+    
+    line = ROOT.TF1(f"line_ch{Ch}", "pol1", NaIResults[-1].GetXaxis().GetXmin(), NaIResults[-1].GetXaxis().GetXmax())
+    line.SetLineColor(ROOT.kRed)
+    line.SetLineWidth(4)
+    fits.append(NaIResults[-1].Fit(line,"S"))
+    
+ResultsCanvas.SaveAs(str(saveFP / "Annulus_means_fit.png"))
+
+saveFile = saveFP / "NaI_Annulus_fit_results.txt"
+
+with open(saveFile,"w") as f:
+    f.write("NaI ch, P0, P0Err, P1,P1Err\n")
+    
+    for i,fit in enumerate(fits):
+        f.write(f"{Channels[i]},{fit.Parameter(0)},{fit.ParError(0)},{fit.Parameter(1)},{fit.ParError(1)}\n")
+        
+    f.close()
+
+    
